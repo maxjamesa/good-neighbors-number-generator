@@ -1,0 +1,7 @@
+const CACHE='gn-pantry-shell-v4';
+const ROOT=new URL('./',self.registration.scope).href;
+const SHELL=new URL('index.html',ROOT).href;
+self.addEventListener('install',event=>{event.waitUntil((async()=>{const response=await fetch(SHELL,{cache:'reload'});if(!response.ok)throw new Error('Offline setup failed');const cache=await caches.open(CACHE);await cache.put(SHELL,response);await self.skipWaiting();})());});
+self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const key of await caches.keys()){if(key.startsWith('gn-pantry-shell-')&&key!==CACHE)await caches.delete(key);}await self.clients.claim();})());});
+self.addEventListener('fetch',event=>{const u=new URL(event.request.url);if(event.request.method!=='GET'||event.request.mode!=='navigate'||u.origin!==self.location.origin||!(u.pathname===new URL(ROOT).pathname||u.pathname===new URL(SHELL).pathname))return;event.respondWith((async()=>{const cache=await caches.open(CACHE);try{const response=await fetch(event.request,{cache:'no-cache'});if(response.ok){await cache.put(SHELL,response.clone());return response;}throw Error('Network response unavailable');}catch(e){return (await cache.match(SHELL))||new Response('Offline copy not available. Reopen online first.',{status:503,headers:{'Content-Type':'text/plain'}});}})());});
+self.addEventListener('message',event=>{if(event.data&&event.data.type==='CHECK_OFFLINE'&&event.ports[0])event.waitUntil((async()=>{const c=await caches.open(CACHE);event.ports[0].postMessage({ready:!!(await c.match(SHELL))});})());});
