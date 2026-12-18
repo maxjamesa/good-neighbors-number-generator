@@ -13,10 +13,11 @@
 <div id="connectionBanner" class="banner local-alert">Practice mode — changes are saved on this browser only. Connect to Firebase for two-device use.</div>
 <section id="connectionPanel" class="panel" hidden>
 <div class="row between"><h2>Connect both devices</h2><button id="connectClose" class="compact">Close</button></div>
-<p>The Good Neighbors shared database is preconfigured. Use the same session ID on both devices and sign in with an authorized volunteer account.</p>
+<p>The Good Neighbors Firebase project is preconfigured. Enter the Firebase web app's browser API key once per device, then use the same session ID on both devices.</p>
+<label>Firebase browser API key<input id="firebaseApiKey" type="text" placeholder="Paste Firebase web API key" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
 <div class="form-grid"><label>Session ID<input id="sessionId" placeholder="2026-12-19" autocapitalize="none" autocomplete="off"></label><label>Volunteer email<input id="loginEmail" type="email" autocomplete="username" placeholder="volunteer@example.org"></label></div>
 <label>Password<input id="loginPassword" type="password" autocomplete="current-password"></label>
-<p class="small">Passwords are never saved by this app. <a href="two-stage-setup.html" target="_blank" rel="noopener">Setup instructions</a></p>
+<p class="small">The browser API key and session ID are saved on this device after a successful connection. Passwords are not saved by this app. Never enter a private service account key. <a href="two-stage-setup.html" target="_blank" rel="noopener">Setup instructions</a></p>
 <div class="row grow"><button id="connect" class="primary">Connect to shared queue</button><button id="disconnect">Return to local demo</button></div>
 </section>
 <section id="setup" class="panel welcome">
@@ -90,7 +91,7 @@ function operate(previous,op,rng=Math.random){
  else throw Error("Unknown action.");}
  s.rev++;s.history.push(entry);ensure(new Set(allNumbers(s)).size===allNumbers(s).length,"State contains duplicate wristbands.");return s;
 }
-const firebaseConfig=Object.freeze({"apiKey":"AIzaSyDgAGM_YbZd9hITarKG5kie5BfykEqM4RA","authDomain":"gnsi-line-management.firebaseapp.com","projectId":"gnsi-line-management","storageBucket":"gnsi-line-management.firebasestorage.app","messagingSenderId":"922031025637","appId":"1:922031025637:web:d09d58b0b55361f414d30c"});
+const firebaseConfig=Object.freeze({"authDomain":"gnsi-line-management.firebaseapp.com","projectId":"gnsi-line-management","storageBucket":"gnsi-line-management.firebasestorage.app","messagingSenderId":"922031025637","appId":"1:922031025637:web:d09d58b0b55361f414d30c"});
 const $=id=>document.getElementById(id),KEY="gn_two_stage_v1",CONFIG="gn_two_stage_connection_v1";
 function getLocal(){try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s?.schema===1&&Array.isArray(s.history))return s;}catch{}return blank();}
 let state=getLocal(),mode="local",view="outside",filter="all",busy=false,online=false,remoteReady=false,remote=null,unsubscribe=null,connectionToken=0,selected=new Set(),seenPending=new Set(),noticeTimer,needsReconnect=false;try{needsReconnect=sessionStorage.getItem("gn_live_session")==="yes";}catch{}
@@ -137,17 +138,17 @@ $("csv").onclick=()=>download(fileSlug()+"-queue-history.csv",[["Timestamp","Act
 $("json").onclick=()=>download(fileSlug()+"-queue-state.json",JSON.stringify(state,null,2),"application/json");
 $("reset").onclick=safe(async()=>{if(mode!=="local"||!confirm("Clear the local practice queue and its history? Export it first if needed."))return;busy=true;try{const clear=()=>{localStorage.removeItem(KEY);state=blank();};if(navigator.locks)await navigator.locks.request(KEY,clear);else clear();selected.clear();seenPending.clear();setView("outside");notify("Local demo cleared.");}finally{busy=false;render();}});
 $("connectOpen").onclick=()=>$("connectionPanel").hidden=!$("connectionPanel").hidden;$("connectClose").onclick=()=>$("connectionPanel").hidden=true;
-try{let c=JSON.parse(localStorage.getItem(CONFIG)||"null");if(c?.id)$("sessionId").value=c.id;}catch{}
+try{let c=JSON.parse(localStorage.getItem(CONFIG)||"null");if(c?.id)$("sessionId").value=c.id;if(c?.apiKey)$("firebaseApiKey").value=c.apiKey;}catch{}
 const base="https://www.gstatic.com/firebasejs/10.14.1/";
 async function stopRemote(){connectionToken++;if(unsubscribe){unsubscribe();unsubscribe=null;}const r=remote;remote=null;online=false;remoteReady=false;if(r){try{await r.authMod.signOut(r.auth);}catch{}try{await r.appMod.deleteApp(r.app);}catch{}}}
-$("connect").onclick=safe(async()=>{if(busy)throw Error("Wait for the current action.");const config=firebaseConfig;
+$("connect").onclick=safe(async()=>{if(busy)throw Error("Wait for the current action.");const apiKey=$("firebaseApiKey").value.trim();if(!apiKey)throw Error("Enter the Firebase web app browser API key.");const config={...firebaseConfig,apiKey};
  const id=$("sessionId").value.trim(),email=$("loginEmail").value.trim(),password=$("loginPassword").value;
  if(!/^[a-zA-Z0-9_-]{1,60}$/.test(id))throw Error("Use a session ID containing letters, digits, hyphens or underscores.");
  if(!email||!password)throw Error("Enter the volunteer email and password.");
  busy=true;await stopRemote();const token=connectionToken;mode="live";state=blank();selected.clear();seenPending.clear();remoteReady=false;online=false;render();let app=null,appMod=null,authMod=null,auth=null;
  try{[appMod,authMod]=await Promise.all([import(base+"firebase-app.js"),import(base+"firebase-auth.js")]);const fs=await import(base+"firebase-firestore.js");app=appMod.initializeApp(config,"gn-queue-"+Date.now());auth=authMod.getAuth(app);await authMod.setPersistence(auth,authMod.browserSessionPersistence);await authMod.signInWithEmailAndPassword(auth,email,password);$("loginPassword").value="";const db=fs.getFirestore(app),ref=fs.doc(db,"pantrySessions",id);remote={app,appMod,auth,authMod,fs,db,ref,id};
  const server=await fs.getDocFromServer(ref);if(token!==connectionToken)throw Error("Connection cancelled.");state=server.exists()?server.data():blank();if(state.schema!==1)throw Error("Unsupported session version.");online=true;remoteReady=true;requireReconnect(true);
- localStorage.setItem(CONFIG,JSON.stringify({id}));
+ localStorage.setItem(CONFIG,JSON.stringify({id,apiKey}));
  unsubscribe=fs.onSnapshot(ref,{includeMetadataChanges:true},snap=>{if(token!==connectionToken)return;online=navigator.onLine&&!snap.metadata.fromCache;remoteReady=true;const incoming=snap.exists()?snap.data():blank();if(incoming.schema===1&&incoming.rev>=state.rev)state=incoming;render();},err=>{online=false;remoteReady=false;notify("Live sync error: "+err.message,true);render();});
  $("connectionPanel").hidden=true;notify("Connected to shared queue "+id+".");
  }catch(e){if(!remote&&app){try{if(auth)await authMod.signOut(auth);await appMod.deleteApp(app);}catch{}}await stopRemote();mode="local";state=getLocal();notify("Could not connect: "+e.message,true);}finally{busy=false;render();}});
